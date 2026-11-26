@@ -13,6 +13,16 @@ const monitor: ClaimedMonitor = {
   next_check_at: new Date("2026-01-01T00:00:00Z"),
 };
 
+test("skips check processing when no monitors are due", async () => {
+  await processBatch({
+    claimDueMonitors: async () => [],
+    executeHttpCheck: async () => assert.fail("Unexpected HTTP check"),
+    processCheckResult: async () => assert.fail("Unexpected result persistence"),
+    rescheduleAfterFailure: async () => assert.fail("Unexpected retry"),
+    logger: { info() {}, error() {} },
+  });
+});
+
 test("processes one leased monitor and reschedules it after persistence fails", async () => {
   const events: string[] = [];
   let claimedBatchSize = 0;
