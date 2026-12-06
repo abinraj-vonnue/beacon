@@ -87,6 +87,26 @@ test("does not retry when a failed HTTP check is successfully persisted", async 
   assert.deepEqual(events, ["persist"]);
 });
 
+test("persists the successful HTTP check with its monitor", async () => {
+  const result = { ok: true, statusCode: 200, latencyMs: 12, error: null };
+  const persisted: unknown[] = [];
+
+  await processBatch({
+    claimDueMonitors: async () => [monitor],
+    executeHttpCheck: async (claimedMonitor) => {
+      assert.strictEqual(claimedMonitor, monitor);
+      return result;
+    },
+    processCheckResult: async (input) => {
+      persisted.push(input);
+    },
+    rescheduleAfterFailure: async () => assert.fail("Unexpected retry"),
+    logger: { info() {}, error() {} },
+  });
+
+  assert.deepEqual(persisted, [{ monitor, result }]);
+});
+
 test("reschedules a monitor when the HTTP check itself throws", async () => {
   const events: string[] = [];
   const errors: unknown[] = [];
