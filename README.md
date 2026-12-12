@@ -1,4 +1,6 @@
-# beacon
+# Beacon
+
+A Node.js worker that schedules HTTP monitor checks and processes incident notifications.
 
 ## Worker
 
