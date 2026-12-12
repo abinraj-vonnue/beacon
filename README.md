@@ -21,4 +21,8 @@ commits; delivery failures and unsuccessful HTTP responses are logged and are
 not retried. Durable webhook delivery is deferred to a later reliability
 improvement.
 
-Run the worker tests with `npm test`.
+Run the worker test suite from the repository root:
+
+```sh
+npm test
+```
