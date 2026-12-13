@@ -76,3 +76,39 @@ test("does not retry when a failed HTTP check is successfully persisted", async 
 
   assert.deepEqual(events, ["persist"]);
 });
+
+test("reschedules a monitor when the HTTP check itself throws", async () => {
+  const events: string[] = [];
+  const errors: unknown[] = [];
+
+  await processBatch({
+    claimDueMonitors: async () => [monitor],
+    executeHttpCheck: async () => {
+      events.push("check");
+      throw new Error("request transport failed");
+    },
+    processCheckResult: async () => {
+      events.push("persist");
+    },
+    rescheduleAfterFailure: async (monitorId) => {
+      events.push(`retry:${monitorId}`);
+    },
+    logger: {
+      info() {},
+      error(message, details) {
+        errors.push({ message, details });
+      },
+    },
+  });
+
+  assert.deepEqual(events, ["check", "retry:monitor-1"]);
+  assert.equal(errors.length, 1);
+  assert.deepEqual(errors[0], {
+    message: "Failed to process monitor check",
+    details: {
+      monitorId: "monitor-1",
+      message: "request transport failed",
+    },
+  });
+});
+
