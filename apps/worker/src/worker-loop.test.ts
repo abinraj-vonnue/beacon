@@ -142,3 +142,60 @@ test("reschedules a monitor when the HTTP check itself throws", async () => {
   });
 });
 
+
+test("continues processing when retry scheduling itself fails", async () => {
+  const events: string[] = [];
+  const errors: unknown[] = [];
+
+  await processBatch({
+    claimDueMonitors: async () => [monitor, { ...monitor, id: "monitor-2" }],
+    executeHttpCheck: async (claimedMonitor) => {
+      events.push(`check:${claimedMonitor.id}`);
+      if (claimedMonitor.id === monitor.id) {
+        throw new Error("request transport failed");
+      }
+      return {
+        ok: true,
+        statusCode: 200,
+        latencyMs: 8,
+        error: null,
+      };
+    },
+    processCheckResult: async ({ monitor: claimedMonitor }) => {
+      events.push(`persist:${claimedMonitor.id}`);
+    },
+    rescheduleAfterFailure: async () => {
+      events.push("retry");
+      throw new Error("database unavailable");
+    },
+    logger: {
+      info() {},
+      error(message, details) {
+        errors.push({ message, details });
+      },
+    },
+  });
+
+  assert.deepEqual(events, [
+    "check:monitor-1",
+    "retry",
+    "check:monitor-2",
+    "persist:monitor-2",
+  ]);
+  assert.deepEqual(errors, [
+    {
+      message: "Failed to process monitor check",
+      details: {
+        monitorId: "monitor-1",
+        message: "request transport failed",
+      },
+    },
+    {
+      message: "Failed to reschedule monitor after processing error",
+      details: {
+        monitorId: "monitor-1",
+        message: "database unavailable",
+      },
+    },
+  ]);
+});
