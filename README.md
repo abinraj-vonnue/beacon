@@ -1,9 +1,39 @@
-[![CI](https://github.com/abinraj-vonnue/beacon/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abinraj-vonnue/beacon/actions/workflows/ci.yml)
-
 # Beacon
 
-Beacon is a self-hosted HTTP monitoring service built with Node.js, TypeScript,
-Fastify, PostgreSQL, and Docker Compose.
+Beacon is a self-hosted HTTP monitoring service built as an npm workspaces monorepo. It contains a Fastify API, a background worker that runs monitor checks and processes incidents, and a shared package for code used by both services.
+
+## Repository structure
+
+- `apps/api` — Fastify HTTP API, authentication, monitor routes, and database migrations.
+- `apps/worker` — background monitor scheduler, HTTP checks, incident processing, and webhook notifications.
+- `packages/shared` — shared types and incident-state logic.
+- `docs/adr` — architecture decision records.
+
+## Local development
+
+Use Node.js and npm, then install dependencies from the repository root:
+
+```sh
+npm install
+cp .env.example .env
+```
+
+Set `POSTGRES_PASSWORD` in `.env` before starting the Docker Compose stack. The example file provides the local API settings; Compose also requires the database password.
+
+Start the API in watch mode:
+
+```sh
+npm run dev --workspace=@beacon/api
+```
+
+Build and start the API:
+
+```sh
+npm run build --workspace=@beacon/api
+npm start --workspace=@beacon/api
+```
+
+Build and start the worker:
 
 It provides an API for managing HTTP monitors and a background worker that
 checks monitored endpoints and tracks incidents.
@@ -100,117 +130,30 @@ docker compose --env-file .env -f compose.yaml exec api \
   node apps/api/dist/create-api-key.js "local development"
 ```
 
-Copy the generated key and store it securely. The plaintext key is shown only
-when it is created.
+The API and worker read `DATABASE_URL` from the root `.env` file when launched through their workspace scripts. The API also supports `PORT` and `LOG_LEVEL`; the worker's `WEBHOOK_URL` is optional.
 
-### 6. Create a monitor
+## Docker Compose
 
-Replace `YOUR_API_KEY` with the generated key:
+After setting `POSTGRES_PASSWORD` in `.env`, start the complete stack:
 
-```bash
-curl --fail-with-body \
-  -X POST http://localhost:3000/monitors \
-  -H "Authorization: Bearer YOUR_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Example website",
-    "url": "https://example.com",
-    "interval_seconds": 60,
-    "timeout_ms": 5000,
-    "expected_status_code": 200
-  }'
+```sh
+docker compose up --build
 ```
 
-The monitor interval must be between 30 and 3600 seconds. The timeout must be
-between 100 and 60000 milliseconds. The expected HTTP status code must be
-between 100 and 599.
+Compose starts PostgreSQL, runs migrations, and then starts the API and worker. The API is published on port `3000`; its liveness and database-readiness endpoints are `/healthz` and `/readyz`.
 
-### 7. List monitors
+## Worker behavior
 
-```bash
-curl --fail-with-body \
-  http://localhost:3000/monitors \
-  -H "Authorization: Bearer YOUR_API_KEY"
+The worker claims one monitor at a time with a 90-second lease. Monitor checks time out after at most 60 seconds. If result processing fails, the worker moves the monitor's next check to five seconds later so it can retry promptly.
+
+Incident webhooks are best effort. They are sent after the database transaction commits; delivery failures and unsuccessful HTTP responses are logged and are not retried. Durable webhook delivery is deferred to a later reliability improvement.
+
+## Tests
+
+Run the currently configured test suite from the repository root:
+
+```sh
+npm test
 ```
 
-Monitor endpoints require a valid API key:
-
-- `POST /monitors` — Create a monitor.
-- `GET /monitors` — List monitors.
-- `GET /monitors/:id` — Retrieve a monitor.
-- `PATCH /monitors/:id` — Update a monitor.
-- `DELETE /monitors/:id` — Delete a monitor.
-
-## Development
-
-Install dependencies:
-
-```bash
-npm ci
-```
-
-Build the API and worker:
-
-```bash
-make build
-```
-
-Run the existing worker tests:
-
-```bash
-make test
-```
-
-The current test command covers the worker's incident-state and worker-loop
-tests. Full automated testing, including PostgreSQL integration and concurrency
-coverage, remains planned work.
-
-## Useful commands
-
-| Command             | Purpose                                    |
-| ------------------- | ------------------------------------------ |
-| `make up`           | Build and start services                   |
-| `make down`         | Stop services; preserve database data      |
-| `make ps`           | Show service status                        |
-| `make logs`         | Follow all service logs                    |
-| `make restart`      | Restart API and worker                     |
-| `make build`        | Build API and worker                       |
-| `make test`         | Run existing worker tests                  |
-| `make clean`        | Stop services and remove orphan containers |
-| `make down-volumes` | Stop services and delete database volumes  |
-
-## Configuration
-
-The root `.env` file is used by Docker Compose.
-
-- `POSTGRES_DB` — PostgreSQL database name.
-- `POSTGRES_USER` — PostgreSQL username.
-- `POSTGRES_PASSWORD` — PostgreSQL password.
-- `LOG_LEVEL` — Application log level.
-- `PORT` and `DATABASE_URL` — Local application configuration.
-
-Compose supplies the database connection URL to the API and worker using the
-database service name.
-
-## Data persistence
-
-PostgreSQL data is stored in the named `postgres_data` Docker volume.
-Running `make down` preserves this data. Running `make down-volumes` removes
-the volume and permanently deletes its data.
-
-## Current limitations
-
-- API and worker images are approximately 268 MB each, above the roadmap's
-  approximate 200 MB target.
-- Full automated testing is not complete.
-- Incident webhook delivery is best effort; durable retries are not implemented.
-- Authenticated endpoint monitoring is not yet implemented.
-
-## Architecture decisions
-
-See [ADR-0001: Initial Technology Stack](docs/adr/0001-tech-stack.md) and
-[ADR-0002: npm Workspaces Monorepo](docs/adr/0002-monorepo.md).
-
-## License
-
-See [LICENSE](LICENSE).
+At present, this command runs the worker tests only. The API package does not yet have an implemented test suite.
